@@ -162,12 +162,13 @@ class Runtime:
             raise
         return self
 
-    def __exit__(self, *_):
+    def __exit__(self, exc_type, *_):
+        coordinated = exc_type is None or issubclass(exc_type, TrainingPaused)
         try:
             if self.owns_group:
                 try:
-                    if self.device.type == "cpu":
-                        # Complete pending Gloo work while model and exception frames live.
+                    if self.device.type == "cpu" and coordinated:
+                        # Complete pending Gloo work on coordinated exits while model frames live.
                         dist.barrier()
                 finally:
                     dist.destroy_process_group()

@@ -170,6 +170,28 @@ def test_cpu_context_finishes_pending_work_while_wrapper_survives(backend, monke
     assert not backend.active
 
 
+@pytest.mark.parametrize("error_type", [ValueError, execution.TrainingRuntimeError])
+def test_cpu_context_skips_barrier_on_uncoordinated_exception(backend, monkeypatch, error_type):
+    monkeypatch.setenv("WORLD_SIZE", "2")
+    barrier_called = False
+
+    def fail_barrier():
+        nonlocal barrier_called
+        barrier_called = True
+        raise RuntimeError("barrier should not run on uncoordinated exception")
+
+    monkeypatch.setattr(execution.dist, "barrier", fail_barrier)
+    error = error_type("authored uncoordinated failure")
+    with (
+        pytest.raises(error_type) as caught,
+        execution.Runtime(execution.RunOptions(device="cpu")),
+    ):
+        raise error
+    assert caught.value is error
+    assert not barrier_called
+    assert not backend.active
+
+
 @pytest.mark.parametrize("stage", ["foreign-group", "rendezvous", "initialization", "cuda"])
 @pytest.mark.parametrize("policy", [(False, False), (False, True), (True, False), (True, True)])
 def test_failed_context_entry_restores_callers_policy(backend, monkeypatch, stage, policy):
